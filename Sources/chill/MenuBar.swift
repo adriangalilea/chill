@@ -754,7 +754,7 @@ struct Fixer: View {
                 ).font(.system(size: 12))
             }
         case .bare:
-            Text("no chilld in this bundle (a bare build): mise run install")
+            Text("no chilld in this bundle (a bare build): the README's Install")
                 .font(.meta).foregroundStyle(.secondary)
         case .silent, .running:
             Text("chilld is registered and not answering: chill daemon status")

@@ -3,7 +3,7 @@ import ChillKit
 import Foundation
 
 /// `chill daemon install|uninstall|status`: chilld is the app's job
-/// (AppInstallations, `AppInstallation.Job.chilld`), so `mise run install`,
+/// (AppInstallations, `AppInstallation.Job.chilld`), so `mise run dev:take`,
 /// the popover's "install chilld" and a human land the same registration
 /// for the same image.
 enum DaemonControl {
