@@ -10,13 +10,14 @@
 #   icon       chill.icon (Icon Composer, SVG layers) → Assets.car + chill.icns + icon.png (swift-utils' mark)
 #   bundle     chill.app, unsigned, in $DIST: what a release signs ([_.ship.chill], at the end)
 #   install   /Applications/chill Dev.app (Apple Development), its chilld registered, `chill` on PATH; stops the release's
-#   install:release  the release from dist/ with its chilld; stops chill Dev's
 #   uninstall  `chill daemon uninstall` for both, then both bundles and the symlink
 #   notes      draft notes/$VERSION.md from the commits (you then rewrite it)
-#   release    `ship release` (one approval: the notarized dmg of these commits), then `ship publish`: tag → GitHub Release → publish → cask ($TAP)
-#   ship-check what would stop a release right now, each blocked gate with its real answer
-#   publish    dmg → R2 behind chill.untitled.garden/releases (the COUNTED url) + notes → garden ($GARDEN)
+#   publish    the publishing's own step: $DMG → R2 behind chill.untitled.garden/releases (the COUNTED url) + notes → garden ($GARDEN)
 #   clean      remove the build directory and dist
+# A release is [_.ship.chill], read by swift-utils' ship (`ship release chill`
+# then `ship publish chill`; on the household's Macs, hq's `hq ship`): the
+# bundle signed after one yes, notarized, the dmg, then the tag, the GitHub
+# release, `mise run publish` and the cask.
 # Every compiling task is a build step (scripts/build-steps.sh: `build run`
 # where the household's build door exists, the bare command elsewhere);
 # scripts/assemble.sh builds the .app for install AND release, one implementation.
@@ -204,38 +205,6 @@ fi
 "$DEV_APPBIN" status
 '''
 
-# Back to the release (what `mise run release` built into $DIST, of exactly
-# these commits): chill Dev's chilld uninstalled, the release installed with
-# its chilld, `chill` on PATH pointing into it.
-[tasks."install:release"]
-description = "Install the release from dist/ with its chilld; stops chill Dev's"
-tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins = "grant,ship,mark,since" } }
-run = '''
-set -e
-ship released
-# The release leaves the app zipped, never a runnable copy at rest beside the
-# installed one; it is unpacked out of sight and moved into place.
-zip="$DIST/chill.app.zip"
-[ -f "$zip" ] || { echo "no $zip: mise run release"; exit 1; }
-prefix="${PREFIX:-$HOME/.local}"
-for bin in "$DEV_APPBIN" "$APPBIN"; do [ -x "$bin" ] && "$bin" daemon uninstall; done
-for path in "$APP" "$DEV_APP"; do
-  old=$(pgrep -f "$path/Contents/MacOS/chill$" || true)
-  [ -n "$old" ] && kill $old
-done
-stage="$(mktemp -d)"
-ditto -x -k "$zip" "$stage"
-rm -rf "$APP"
-mv "$stage/chill.app" "$APP"
-rm -rf "$stage"
-# The installed copy is the only record LaunchServices keeps of it.
-ship installed "$APP"
-ln -sf "$APPBIN" "$prefix/bin/chill"
-"$APPBIN" daemon install
-open "$APP"
-"$APPBIN" status
-'''
-
 [tasks.uninstall]
 description = "chill daemon uninstall for both builds, then remove both bundles and the symlink"
 run = '''
@@ -264,44 +233,10 @@ git-cliff --config .github/cliff.toml --unreleased --tag "$VERSION" -o "$notes"
 echo "drafted $notes: REWRITE it for humans, then commit it"
 '''
 
-# A release is signed only after a person approves its exact commits: `ship
-# release` (swift-utils, approved through $SHIP_APPROVE) builds a clone of
-# them with scripts/release (release.json), the Developer ID and the App Store
-# Connect key reaching that build alone, and leaves the notarized dmg in
-# $DIST; then `ship publish`
-# (swift-utils), from this checkout, refuses unless that dmg is the release of
-# exactly these commits, and tags, pushes and runs the channels. CI's job is
-# the 0-warning gate, nothing more.
-[tasks.release]
-description = "ship release (one approval: the notarized dmg of these commits), then ship publish: tag, GitHub Release, publish, cask"
-depends = ["check", "ship-check"]
-# swift-utils' `ship`, one release for every app. A task tool, not [tools]: CI
-# (mise check) never releases, so it never builds it.
-tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins = "grant,ship,mark,since" } }
-run = '''
-ship release
-ship publish --name chill --app "$DIST/chill.app" --github --after "mise run publish" --cask
-'''
-
-# Inside `ship release` only (scripts/release): its keychain and key are in
-# the environment, and ship build refuses anywhere else.
-[tasks."release:build"]
-description = "ship build, inside ship release: signed, notarized dmg in $DIST"
-tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins = "grant,ship,mark,since" } }
-run = '''
-ship build --team G387QW47LV --name chill --app "$DIST/chill.app" \
-  --assemble "mise run build && scripts/assemble.sh $DIST/chill.app" \
-  --sign Contents/MacOS/chilld --sign Contents/MacOS/chill
-'''
-
-# Every gate publishing would hold, each blocked one with its real answer.
-[tasks.ship-check]
-description = "ship check: what would stop a release right now"
-tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins = "grant,ship,mark,since" } }
-run = 'ship check --name chill --app "$DIST/chill.app" --github --cask'
-
-# The garden half of a release, ship's --after: the dmg behind the counted
-# download URL, the notes on the surface. It runs BEFORE the cask bump: the
+# The garden half of a release, the publish table's `after`: the dmg the
+# signing made (DMG, with VERSION, in the environment the publishing gives
+# it) behind the counted download URL, the notes on the surface. It runs
+# BEFORE the cask bump: the
 # cask's URL is this one, and brew fetches it the moment the tap updates. The
 # untitled garden monorepo's release tool is the ONE writer to the R2 bucket
 # behind <slug>.untitled.garden/releases/<file>, the download URL that is
@@ -309,28 +244,25 @@ run = 'ship check --name chill --app "$DIST/chill.app" --github --cask'
 # to the surface's release rows. GARDEN names that checkout; unset (a fork),
 # both are skipped and downloads simply go unmeasured.
 [tasks.publish]
-description = "dmg → R2 behind chill.untitled.garden/releases (the counted url) + notes → garden"
+description = "$DMG → R2 behind chill.untitled.garden/releases (the counted url) + notes → garden"
 run = '''
-dmg="$DIST/chill-$VERSION.dmg"
-test -f "$dmg" || { echo "no $dmg: run 'mise release'"; exit 1; }
+test -f "${DMG:?DMG names the signed dmg: the publishing runs this step}" || { echo "no $DMG"; exit 1; }
 if [ -z "$GARDEN" ]; then echo "GARDEN is not set, skipping publish (downloads uncounted)"; exit 0; fi
 test -d "$GARDEN/tools/release" || { echo "GARDEN=$GARDEN is not the garden checkout"; exit 1; }
-url=$(pnpm --dir "$GARDEN/tools/release" exec tsx dmg.ts chill "$PWD/$dmg") && echo "published $url"
+url=$(pnpm --dir "$GARDEN/tools/release" exec tsx dmg.ts chill "$DMG") && echo "published $url"
 cd "$GARDEN" && pnpm --silent garden notes chill
 '''
 
 # What chill ships, read by ship and hq alike: the bundle task's app,
 # unsigned, chilld and chill signed before the bundle; installed into
 # /Applications, where launchd finds the daemon at boot, with `chill` linked
-# into it. Until the table's publishing tags and makes the GitHub release,
-# `mise release` (the pinned ship, release.json) is the release.
+# into it.
 [_.ship.chill]
 task = "bundle"
 app = "dist/chill.app"
 id = "garden.untitled.chill"
 version = "VERSION"
 sign = ["Contents/MacOS/chilld", "Contents/MacOS/chill"]
-on = ["household"]
 everyone = true
 
 [_.ship.chill.links]

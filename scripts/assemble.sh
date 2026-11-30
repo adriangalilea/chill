@@ -1,6 +1,6 @@
 #!/bin/sh
-# Bundle assembly, used by `mise run install` and `mise run release` so the
-# app you run and the app you ship can never diverge.
+# Bundle assembly, used by `mise run install` and the `bundle` task a release
+# signs, so the app you run and the app you ship can never diverge.
 #   scripts/assemble.sh <destination.app>     (VERSION in the environment)
 # Two Mach-Os in one bundle: chill (app + CLI, the bundle's executable) and
 # chilld (the root daemon) beside it in Contents/MacOS, which is where the
