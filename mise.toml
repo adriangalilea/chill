@@ -8,7 +8,8 @@
 #   check      format + compile everything, debug: the FAST typecheck (0 warnings)
 #   format     swift-format in place · lint: advisory
 #   icon       chill.icon (Icon Composer, SVG layers) → Assets.car + chill.icns + icon.png (swift-utils' mark)
-#   install    /Applications/chill Dev.app (Apple Development), its chilld registered, `chill` on PATH; stops the release's
+#   bundle     chill.app, unsigned, in $DIST: what a release signs ([_.ship.chill], at the end)
+#   install   /Applications/chill Dev.app (Apple Development), its chilld registered, `chill` on PATH; stops the release's
 #   install:release  the release from dist/ with its chilld; stops chill Dev's
 #   uninstall  `chill daemon uninstall` for both, then both bundles and the symlink
 #   notes      draft notes/$VERSION.md from the commits (you then rewrite it)
@@ -21,8 +22,9 @@
 # scripts/assemble.sh builds the .app for install AND release, one implementation.
 
 [env]
-# THE VERSION, single source of truth: it stamps Info.plist and names the tag.
-VERSION = "0.2.0"
+# THE VERSION is the file VERSION, single source of truth: it stamps
+# Info.plist, names the tag and is what [_.ship.chill] declares.
+VERSION = "{{ read_file(path='VERSION') | trim }}"
 # /Applications, never ~/Applications: launchd bootstraps the daemon at boot,
 # before any home directory exists, and the cask lands here too. The CLI is a
 # symlink into the bundle so app, CLI and daemon stay ONE signed bundle. Two
@@ -123,6 +125,17 @@ tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins 
 sources = ["chill.icon/icon.json", "chill.icon/Assets/*.svg"]
 outputs = ["Resources/Assets.car", "Resources/chill.icns", "Resources/icon.png"]
 run = "mark build chill.icon --out Resources --png Resources/icon.png"
+
+# chill.app as it leaves the build, unsigned: what a signing signs. BUNDLE_ID
+# in the environment builds it as someone else.
+[tasks.bundle]
+description = "chill.app, unsigned, in $DIST"
+tags = ["build-steps"]
+depends = ["build", "icon"]
+run = '''
+rm -rf "$DIST/chill.app"
+scripts/assemble.sh "$DIST/chill.app"
+'''
 
 # A certificate signature is REQUIRED, no ad-hoc fallback: SMAppService
 # refuses an unsigned or ad-hoc bundle (kSMErrorInvalidSignature), and the
@@ -305,3 +318,31 @@ test -d "$GARDEN/tools/release" || { echo "GARDEN=$GARDEN is not the garden chec
 url=$(pnpm --dir "$GARDEN/tools/release" exec tsx dmg.ts chill "$PWD/$dmg") && echo "published $url"
 cd "$GARDEN" && pnpm --silent garden notes chill
 '''
+
+# What chill ships, read by ship and hq alike: the bundle task's app,
+# unsigned, chilld and chill signed before the bundle; installed into
+# /Applications, where launchd finds the daemon at boot, with `chill` linked
+# into it. Until the table's publishing tags and makes the GitHub release,
+# `mise release` (the pinned ship, release.json) is the release.
+[_.ship.chill]
+task = "bundle"
+app = "dist/chill.app"
+id = "garden.untitled.chill"
+version = "VERSION"
+sign = ["Contents/MacOS/chilld", "Contents/MacOS/chill"]
+on = ["household"]
+everyone = true
+
+[_.ship.chill.links]
+"bin/chill" = "Contents/MacOS/chill"
+
+# How it reaches people: notarized, the dmg behind the counted url, the notes
+# first, the GitHub release, the garden's half (publish) and the cask.
+[_.ship.chill.publish]
+dmg = true
+notes = "notes/{version}.md"
+downloads = "https://chill.untitled.garden/releases/"
+homepage = "https://chill.untitled.garden/"
+cask = "adriangalilea/tap"
+github = true
+after = "mise run publish"
