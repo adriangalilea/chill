@@ -5,7 +5,7 @@
 #   dev        the app from source (debug, unbundled): no daemon is reachable, local sensors only
 #   demo       the app in the demo world: forked -demo roots, an in-process daemon, never chilld
 #   scene      the @ag/macos stage scenes into the garden, the popover clip onto the CDN
-#   check      format + compile everything, debug: the FAST typecheck (0 warnings)
+#   check      permissions and debug build with warnings as errors
 #   format     swift-format in place · lint: advisory
 #   icon       chill.icon (Icon Composer, SVG layers) → Assets.car + chill.icns + icon.png (swift-utils' mark)
 #   bundle     chill.app, unsigned, in $DIST: what a release signs ([_.ship.chill], at the end);
@@ -97,10 +97,15 @@ run = "xcrun swift-format lint --recursive Sources/"
 
 # Diagnostics are read, not hidden: a build that prints `warning:` fails.
 [tasks.check]
-description = "format + compile everything, debug: the FAST typecheck (must be 0 warnings)"
+description = "Check permissions and build in debug mode with warnings as errors"
 tags = ["build-steps"]
 run = '''
-mise run format
+set -eo pipefail
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    git ls-files -z -- 'Sources/*.swift' | while IFS= read -r -d '' file; do
+        xcrun swift-format format "$file" | diff -u "$file" -
+    done
+fi
 mise run lock-in
 . scripts/build-steps.sh
 out=$(build_step chill swift build 2>&1) || { echo "$out"; exit 1; }

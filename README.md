@@ -23,7 +23,8 @@ While "check for updates daily" is on (the app menu, on until you turn it off), 
 ## Build
 
 ```
-mise run check      # format + compile, 0 warnings
+mise run check      # check permissions and compile with warnings as errors
+mise run format     # reformat Swift sources in place
 mise bundle         # dist/chill.app, unsigned; BUNDLE_ID=garden.untitled.chill.dev builds "chill Dev"
 mise demo           # the app in the demo world: scripted sensors, no daemon
 mise scene          # the stage scenes into the garden, the popover clips onto the CDN
