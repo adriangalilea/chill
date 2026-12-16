@@ -108,18 +108,19 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
 fi
 mise run lock-in
 . scripts/build-steps.sh
-out=$(build_step chill swift build 2>&1) || { echo "$out"; exit 1; }
-if echo "$out" | grep -q "warning:"; then echo "$out"; echo "chill: warnings are errors"; exit 1; fi
-echo "chill: 0 errors, 0 warnings"
+out=$(build_step chill swift build --only-use-versions-from-resolved-file 2>&1) || { echo "$out"; exit 1; }
+case "$out" in
+    *warning:*) printf '%s\n' "$out" "chill: warnings are errors" >&2; exit 1 ;;
+esac
 '''
 
 # Permissions and the app's jobs only through swift-utils' AppInstallations
 # (and PermissionGrants): a direct SMAppService call or a permission read
 # fails the gate.
 [tasks.lock-in]
-description = "no hand-rolled install or permission code (grant lint)"
-tools = { "spm:adriangalilea/swift-utils" = { version = "0.102.20", filter_bins = "grant,ship,mark,since" } }
-run = "grant lint Sources"
+description = "Check permissions with grant from the app's locked swift-utils version"
+tags = ["build-steps"]
+run = ". scripts/build-steps.sh && build_step chill-grant swift run --only-use-versions-from-resolved-file grant lint Sources"
 
 # One drawing, every icon file: chill.icon (Icon Composer's package, its
 # layers SVG) is the icon; swift-utils' `mark` compiles the glass
