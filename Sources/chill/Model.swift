@@ -999,8 +999,7 @@ final class Model {
         // dismissed it before it was seen. The panel's own click and
         // escape monitors still close it.
         float.show(
-            KeysPanel(store: store, close: { [weak self] in self?.showKeys = false })
-                .glassEffect(.regular, in: .rect(cornerRadius: InkRadii.system.panel)),
+            KeysPanel(store: store, close: { [weak self] in self?.showKeys = false }).chillLook(),
             size: KeysPanel.size, on: NSApp.keyWindow?.screen,
             dismissOnAppSwitch: false)
     }
@@ -1015,8 +1014,7 @@ final class Model {
         if showKeys { showKeys = false }
         float.onDismissRequest = { [weak self] in self?.showAbout = false }
         float.show(
-            AboutPanel(close: { [weak self] in self?.showAbout = false })
-                .glassEffect(.regular, in: .rect(cornerRadius: InkRadii.system.panel)),
+            AboutPanel(close: { [weak self] in self?.showAbout = false }).chillLook(),
             size: AboutPanel.size, on: NSApp.keyWindow?.screen,
             dismissOnAppSwitch: false)
     }

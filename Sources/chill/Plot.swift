@@ -160,8 +160,8 @@ extension GraphicsContext {
             plate.origin.y = min(max(plate.minY, within.minY), within.maxY - plate.height)
         }
         fill(
-            Path(roundedRect: plate, cornerRadius: 4),
-            with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.82)))
+            Path(roundedRect: plate, cornerRadius: InkRadius.xs.points),
+            with: .color(Palette.plate(0.82)))
         draw(resolved, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
     }
 }
@@ -237,7 +237,6 @@ struct Plot: View {
     let model: Model
     let curve: Curve?
     let editable: Bool
-    @Environment(\.inkRadii) private var radii
     @SwiftUI.State private var dragging: Int?
     @SwiftUI.State private var hover: CGPoint?
     /// Where each badge really is, reported by the pinboard after it
@@ -437,6 +436,7 @@ struct Plot: View {
                 Canvas { context, _ in
                     if let geometry { Plot.drawStatic(frame, geometry, in: context) }
                 }
+                .ink(.axis)
                 if let geometry, let curve = frame.curve {
                     CurveLayer(
                         curve: curve, point: frame.point, geometry: geometry,
@@ -655,9 +655,7 @@ struct Plot: View {
                 including: editable ? .all : .none
             )
         }
-        .background(
-            RoundedRectangle(cornerRadius: radii.field).fill(Color.inkRest.opacity(0.4))
-        )
+        .ink(.plot)
     }
 
     /// The grid and the heatmap at rest.
@@ -684,8 +682,8 @@ struct Plot: View {
             line.addLine(to: CGPoint(x: x, y: plot.maxY))
             context.stroke(line, with: hair, lineWidth: 1)
             context.draw(
-                Text("\(Int(PlotGeometry.celsius(unit: u).rounded()))°").font(.meta)
-                    .foregroundStyle(.tertiary),
+                Text("\(Int(PlotGeometry.celsius(unit: u).rounded()))°")
+                    .foregroundStyle(.ink(.subtle)),
                 at: CGPoint(x: x, y: plot.maxY + 14))
         }
         let rows = 5
@@ -698,7 +696,7 @@ struct Plot: View {
             context.stroke(line, with: hair, lineWidth: 1)
             let rpm = g.rpm(at: CGPoint(x: plot.minX, y: y))
             context.draw(
-                Text("\(Int((rpm / 100).rounded() * 100))").font(.meta).foregroundStyle(.tertiary),
+                Text("\(Int((rpm / 100).rounded() * 100))").foregroundStyle(.ink(.subtle)),
                 at: CGPoint(x: plot.minX - 24, y: y))
         }
     }
@@ -758,7 +756,7 @@ struct CurveLayer: View, @MainActor Animatable {
     }
 
     var body: some View {
-        Canvas { context, _ in draw(in: context) }
+        Canvas { context, _ in draw(in: context) }.ink(.axis)
     }
 
     /// The line from the animated samples; a soft fill under it; the
@@ -795,12 +793,12 @@ struct CurveLayer: View, @MainActor Animatable {
         if let ghost {
             let dot = CGRect(x: g.x(ghost.c) - 5, y: g.y(ghost.rpm) - 5, width: 10, height: 10)
             context.fill(
-                Path(ellipseIn: dot), with: .color(Color(nsColor: .windowBackgroundColor)))
+                Path(ellipseIn: dot), with: .color(Palette.plate(1)))
             context.stroke(
                 Path(ellipseIn: dot), with: .color(Palette.dune),
                 style: StrokeStyle(lineWidth: 1.5, dash: editable ? [2, 2] : []))
             context.plated(
-                Text("\(Int(ghost.c.rounded()))° → \(Int(ghost.rpm.rounded())) rpm").font(.meta)
+                Text("\(Int(ghost.c.rounded()))° → \(Int(ghost.rpm.rounded())) rpm")
                     .foregroundStyle(Palette.dune),
                 at: CGPoint(x: g.x(ghost.c), y: g.y(ghost.rpm) - 18), within: plot,
                 flipBelow: true)
@@ -817,7 +815,7 @@ struct CurveLayer: View, @MainActor Animatable {
             let dot = CGRect(x: g.x(p.c) - r, y: g.y(p.rpm) - r, width: r * 2, height: r * 2)
             context.fill(Path(ellipseIn: dot), with: .color(Palette.dune))
             context.stroke(
-                Path(ellipseIn: dot), with: .color(Color(nsColor: .windowBackgroundColor)),
+                Path(ellipseIn: dot), with: .color(Palette.plate(1)),
                 lineWidth: 1.5)
             if i == hot {
                 // The ring is the handle: only where the point can be
@@ -831,7 +829,7 @@ struct CurveLayer: View, @MainActor Animatable {
                 // point stopped, the pointer did not.
                 let note = heldNote.map { " · \($0)" } ?? ""
                 context.plated(
-                    Text("\(Int(p.c))° · \(Int(p.rpm)) rpm\(note)").font(.meta)
+                    Text("\(Int(p.c))° · \(Int(p.rpm)) rpm\(note)")
                         .foregroundStyle(note.isEmpty ? Palette.dune : Palette.ember),
                     at: CGPoint(x: g.x(p.c) + 14, y: g.y(p.rpm) - 18), anchor: .leading,
                     within: plot, flipBelow: true)
@@ -882,7 +880,7 @@ struct LiveLayer: View {
     }
 
     var body: some View {
-        Canvas { context, _ in draw(in: context) }
+        Canvas { context, _ in draw(in: context) }.ink(.axis)
     }
 
     private func draw(in context: GraphicsContext) {
@@ -1013,8 +1011,7 @@ struct LiveLayer: View {
                 // split fan keeps its own plate below its rule.
                 if i > 0 {
                     context.plated(
-                        Text("\(mark.0) · \(Int(mark.1)) rpm").font(.meta)
-                            .foregroundStyle(Palette.dune),
+                        Text("\(mark.0) · \(Int(mark.1)) rpm").foregroundStyle(Palette.dune),
                         at: CGPoint(x: plot.maxX - 4, y: g.y(mark.1) + dy), anchor: .trailing,
                         within: plot)
                 }
@@ -1230,7 +1227,6 @@ struct Badge: View {
     let frame: Frame
     let on: Plot.Hovered
     let expanded: Bool
-    @Environment(\.inkRadii) private var radii
 
     /// The sensors whose name means something, said plainly. `PMU tcal`
     /// is a calibration reference, not a part; the die's spots are the
@@ -1261,7 +1257,7 @@ struct Badge: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        InkStack(.badge(open: expanded)) {
             switch on {
             case .die:
                 if let heat = frame.heat {
@@ -1270,12 +1266,12 @@ struct Badge: View {
                             ? "heat \(String(format: "%.1f", heat)) °C · what the curve follows"
                             : "heat \(Status.degrees(heat))"
                     )
-                    .foregroundStyle(Palette.heat(heat))
+                    .ink(.meta.tint(Palette.heat(heat)))
                 }
                 if expanded, let now = frame.die {
                     let source = model.state?.dieSource ?? "die"
                     Text("\(source) \(String(format: "%.1f", now)) °C now, the faint line")
-                        .foregroundStyle(Palette.heat(now).opacity(0.7))
+                        .ink(.meta.tint(Palette.heat(now))).opacity(0.7)
                 }
                 if expanded {
                     // The parts by name: cpu, gpu, memory from their SMC
@@ -1284,46 +1280,39 @@ struct Badge: View {
                     // order, a grid, so nothing trades places.
                     let parts = model.parts()
                     let named = Badge.named(model.temperatures())
-                    Grid(alignment: .leading, horizontalSpacing: .inkGap, verticalSpacing: 3) {
+                    InkFacts {
                         ForEach(parts, id: \.group) { part in
                             let hottest = part.celsius.max()!
                             GridRow {
-                                Text(part.group.rawValue).foregroundStyle(.secondary)
+                                Text(part.group.rawValue).ink(.meta)
                                 Text(String(format: "%.1f °C", hottest))
-                                    .foregroundStyle(Palette.heat(hottest))
+                                    .ink(.meta.tint(Palette.heat(hottest)))
                                     .gridColumnAlignment(.trailing)
-                                Text("hottest of \(part.celsius.count)").foregroundStyle(.tertiary)
+                                Text("hottest of \(part.celsius.count)").ink(.note)
                             }
                         }
                         ForEach(named, id: \.name) { part in
                             GridRow {
-                                Text(part.name).foregroundStyle(.secondary)
+                                Text(part.name).ink(.meta)
                                 Text(String(format: "%.1f °C", part.celsius))
-                                    .foregroundStyle(Palette.heat(part.celsius))
+                                    .ink(.meta.tint(Palette.heat(part.celsius)))
                                     .gridColumnAlignment(.trailing)
-                                Text("")
+                                Text("").ink(.note)
                             }
                         }
                     }
                 }
             case .fans:
                 if let lead = LiveLayer.marks(frame.actuals).first {
-                    Text("\(lead.0) · \(Int(lead.1)) rpm").foregroundStyle(Palette.dune)
+                    Text("\(lead.0) · \(Int(lead.1)) rpm").ink(.meta.ink(.tint))
                 }
                 if expanded {
                     ForEach(model.fanLines, id: \.self) { line in
-                        Text(line).foregroundStyle(Palette.dune)
+                        Text(line).ink(.meta.ink(.tint))
                     }
                 }
             }
         }
-        .font(.meta)
-        .padding(.horizontal, expanded ? .inkGap : 5)
-        .padding(.vertical, expanded ? .inkGap : 2)
-        .background(
-            Color(nsColor: .windowBackgroundColor).opacity(expanded ? 0.94 : 0.82),
-            in: RoundedRectangle(cornerRadius: expanded ? radii.row : radii.chip)
-        )
         .animation(.inkSettle, value: expanded)
     }
 }

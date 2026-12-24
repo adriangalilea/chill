@@ -28,7 +28,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = false
         let hosting = NSHostingController(
-            rootView: PopoverView(model: model).environment(\.locale, .figures))
+            rootView: PopoverView(model: model).chillLook(.flat).environment(\.locale, .figures))
         // The popover takes SwiftUI's ideal size, not the first guess:
         // without this the top row is measured short and clipped.
         hosting.sizingOptions = [.preferredContentSize]
@@ -178,9 +178,10 @@ final class MenuBar: NSObject, NSPopoverDelegate {
 /// them) while there is one: the popover never resizes for it.
 struct PopoverView: View {
     let model: Model
+    @Environment(\.inkLook) private var look
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .inkBlock) {
+        InkStack(.popover) {
             Tabs(model: model)
             Fixer(model: model)
             // The plot only while the popover is up (`popoverShown`):
@@ -210,33 +211,27 @@ struct PopoverView: View {
                 case .tuned:
                     Knobs(model: model).transition(.opacity)
                 case .custom:
-                    HStack(spacing: .inkGap) {
+                    InkInline(.gap(.sm)) {
                         AsideOr(
                             model: model,
                             fallback:
                                 "press the line to add a point and drag it · right-click removes one"
                         )
                         Spacer(minLength: 0)
-                        Chip(action: { model.perform(.deleteCurve) }) {
-                            HStack(spacing: .inkTight) {
-                                Text("trash").font(.system(size: 12))
-                                InkKey(key(.deleteCurve))
-                            }
-                        }
+                        KeyedButton(model: model, action: .deleteCurve, label: "trash")
                     }
                     .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: PopoverView.footHeight)
+            .frame(height: PopoverView.footRow * 2 + look.theme.points(.sm))
         }
-        .padding(.inkBlock)
         .frame(width: 460)
         .animation(.inkSettle, value: model.tab)
     }
 
-    /// Two knob rows at 16 pt and their gap.
-    static let footHeight: CGFloat = 16 * 2 + .inkGap
+    /// One line of the foot, which holds two and the gap between them.
+    static let footRow: CGFloat = 16
 
     /// A CLI boost's own clock, from the daemon's intent.
     private var gustLine: String {
@@ -269,8 +264,6 @@ struct PopoverView: View {
         if case .custom = model.tab { return true }
         return false
     }
-
-    private func key(_ action: ChillAction) -> String { model.store.displayPrimary(for: action) }
 }
 
 /// The foot of the apple and gust tabs: two mono lines in the knobs'
@@ -281,8 +274,8 @@ struct Foot: View {
     let second: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .inkGap) {
-            Text(first).font(.meta).foregroundStyle(.secondary).frame(height: 16)
+        InkStack(.gap(.sm)) {
+            Text(first).ink(.meta).frame(height: PopoverView.footRow)
             AsideOr(model: model, fallback: second)
         }
     }
@@ -298,23 +291,22 @@ struct AsideOr: View {
     var body: some View {
         Group {
             if let aside = model.aside {
-                HStack(spacing: .inkGap) {
+                InkInline(.gap(.sm)) {
                     // A long notice truncates here; the whole of it is the
-                    // tooltip.
-                    Text(aside).foregroundStyle(tone.opacity(0.8)).help(aside)
+                    // tip, which a film has no pointer for and would draw as
+                    // a placeholder.
+                    Text(aside).ink(.meta.ink(.tint)).inkTip(model.filming ? nil : aside)
                     if model.heldBy != nil {
-                        Chip(tint: tone, action: { model.perform(.takeOver) }) {
-                            Text("take over").font(.meta)
-                        }
+                        Button("take over") { model.perform(.takeOver) }
+                            .buttonStyle(.ink(.fix)).controlSize(.small)
                     }
                 }
             } else {
-                Text(fallback).foregroundStyle(.tertiary)
+                Text(fallback).ink(.note)
             }
         }
-        .font(.meta)
         .lineLimit(1)
-        .frame(height: 16)
+        .frame(height: PopoverView.footRow)
     }
 }
 
@@ -327,41 +319,28 @@ struct Tabs: View {
     /// The one tip: the shortcut, under the key mark of the tab the
     /// toggle would press. Nothing else on the rail says anything.
     @SwiftUI.State private var tip: Tip?
-    @Environment(\.inkRadii) private var radii
+    @Environment(\.inkLook) private var look
 
     var body: some View {
-        HStack(spacing: .inkGap) {
-            HStack(spacing: 2) {
+        InkInline(.gap(.sm)) {
+            InkInline(.rail) {
                 // The house's two, each with its glyph, chill first (what a
                 // fresh install runs), then a hairline, then yours by name.
                 cell("chill", .tuned, glyph: "snowflake")
                 cell("apple", .apple, glyph: "apple.logo")
-                Rectangle()
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: 1, height: 16)
-                    .padding(.horizontal, 3)
+                InkHairline(.vertical).frame(height: 16).ink(.pad(.horizontal, .xxs))
                 ForEach(model.customCurves, id: \.name) { curve in
                     cell(curve.name, .custom(curve.name), glyph: "hand.draw")
                 }
             }
-            .padding(Tabs.railPadding)
-            .background(
-                Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: radii.field)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radii.field)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
             // `+` beside the rail, not in it: the rail holds what runs,
-            // this makes a new one. The rail's height, so the two align.
+            // this makes a new one.
             if model.customCurves.count < Model.maxCustom {
-                RailButton {
-                    model.newCurveTab()
-                } label: {
-                    Text("+").font(.system(size: 15, weight: .medium))
-                }
+                Button("new curve", systemImage: "plus") { model.newCurveTab() }
+                    .buttonStyle(.tool)
             }
             if model.demo.on && !model.filming {
-                Text("demo").font(.meta).foregroundStyle(.tertiary)
+                Text("demo").ink(.note)
             }
             Spacer(minLength: 0)
         }
@@ -371,6 +350,7 @@ struct Tabs: View {
         // tab it is about, instant, gone when the pointer leaves.
         .overlay(alignment: .topLeading) {
             GeometryReader { proxy in
+                let below = proxy.size.height + look.theme.points(.sm)
                 Pinboard {
                     if let tip {
                         TipView(
@@ -380,11 +360,11 @@ struct Tabs: View {
                                 self.tip = nil
                             }
                         )
-                        .pinned { _ in CGPoint(x: tip.at.minX, y: Tabs.railHeight + .inkGap) }
+                        .pinned { _ in CGPoint(x: tip.at.minX, y: below) }
                         .transition(.opacity)
                     }
                 }
-                .frame(width: proxy.size.width, height: Tabs.railHeight + 120)
+                .frame(width: proxy.size.width, height: proxy.size.height + 120)
             }
         }
         .zIndex(1)
@@ -427,11 +407,6 @@ struct Tabs: View {
         }
     }
 
-    nonisolated static let cellHeight: CGFloat = 26
-    nonisolated static let railPadding: CGFloat = 3
-    /// A cell plus the rail's padding: what stands beside the rail is
-    /// this tall.
-    nonisolated static var railHeight: CGFloat { cellHeight + railPadding * 2 }
     /// The rail's coordinate space, the one cells report their frames in.
     nonisolated static let space = "rail"
 }
@@ -444,48 +419,69 @@ struct Tip: Equatable {
 }
 
 /// The tip itself: the combo as a key cap, what it does, and "got it",
-/// which retires the dot and the tip for good. On a plate in the
-/// window's background, hugging its content.
+/// which retires the dot and the tip for good. Not an `inkTip`, which holds
+/// words alone and cannot be reached by the pointer.
 struct TipView: View {
     let tip: Tip
     let hover: (Bool) -> Void
     let gotIt: () -> Void
-    @Environment(\.inkRadii) private var radii
 
     var body: some View {
-        HStack(spacing: .inkGap) {
-            HStack(spacing: .inkGap) {
-                InkKey(tip.key)
-                Text("toggle from any app").font(.meta).foregroundStyle(.secondary)
-            }
-            Chip(tint: Palette.dune, action: gotIt) {
-                HStack(spacing: .inkTight) {
-                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                    Text("got it").font(.meta)
-                }
-            }
+        InkInline(.tip) {
+            InkKey(tip.key)
+            Text("toggle from any app").ink(.meta)
+            Button("got it", systemImage: "checkmark", action: gotIt)
+                .buttonStyle(.ink(.fix)).controlSize(.small)
         }
         .fixedSize()
-        .padding(.inkGap)
         .contentShape(Rectangle())
         .onHover(perform: hover)
-        .background(
-            Color(nsColor: .windowBackgroundColor).opacity(0.95),
-            in: RoundedRectangle(cornerRadius: radii.row)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: radii.row)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+    }
+}
+
+/// A tab as Ink's button draws one, the plate and the key mark behind and
+/// over it. SwiftUI's own `ButtonStyle` round `InkButtonFace` and not `.ink`:
+/// `.ink` is a stop for Tab through an AppKit view, which the film's
+/// `ImageRenderer` draws as a placeholder.
+struct TabStyle: ButtonStyle {
+    let on: Bool
+    let rail: Namespace.ID
+    /// Told the pointer coming on and off the key mark; nil wears none.
+    let mark: ((Bool) -> Void)?
+
+    func makeBody(configuration: Configuration) -> some View {
+        InkButtonFace(.tab, on: on, now: configuration.isPressed ? [.pressed] : []) {
+            configuration.label
+        }
+        .background {
+            if on { Color.clear.ink(.plate).matchedGeometryEffect(id: "plate", in: rail) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let mark {
+                // A dune dot in the cell's corner, in the padding, so
+                // nothing moves: the one dot in the app that carries
+                // meaning, the tip under it says the shortcut. Static.
+                Circle()
+                    .fill(Palette.dune)
+                    .frame(width: 6, height: 6)
+                    .padding(3)
+                    .contentShape(Rectangle())
+                    .onHover(perform: mark)
+            }
+        }
     }
 }
 
 /// One tab: glyph and name, the dune plate under the one that runs
 /// (matched across the rail, so it slides), a wash under the pointer,
-/// the text stepping up from secondary to primary on hover and to dune
+/// the text stepping up from muted to strong on hover and to dune
 /// when selected, and a small give on press. Alive, never loud. The
 /// tab the toggle would press wears a key mark in its corner, the one
 /// hover that says anything: over it, the combo. Reported up with the
 /// cell's frame; the rail draws the tip.
+///
+/// Not `InkTabs`: its plate goes to the press, and chill's to what the
+/// daemon reads back; nor can one of its tabs wear a mark or say where it is.
 struct TabCell: View {
     let model: Model
     let name: String
@@ -494,133 +490,21 @@ struct TabCell: View {
     let rail: Namespace.ID
     let mark: Bool
     let hover: (Bool, CGRect) -> Void
-    @SwiftUI.State private var hovering = false
     @SwiftUI.State private var frame = CGRect.zero
-    @Environment(\.inkRadii) private var radii
 
     var body: some View {
-        let selected = model.tab == tab
-        Button {
-            model.select(tab)
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: glyph).font(.system(size: 11, weight: .medium))
-                Text(name)
+        Button(name, systemImage: glyph) { model.select(tab) }
+            .buttonStyle(
+                TabStyle(
+                    on: model.tab == tab, rail: rail, mark: mark ? { hover($0, frame) } : nil)
+            )
+            .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+            .filmMark(.tab(tab))
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(Tabs.space))
+            } action: {
+                frame = $0
             }
-            .font(.system(size: 13, weight: selected ? .semibold : .regular))
-            .padding(.horizontal, .inkGap)
-            .frame(height: Tabs.cellHeight)
-            .overlay(alignment: .topTrailing) {
-                if mark {
-                    // A dune dot in the cell's corner, in the padding, so
-                    // nothing moves: the one dot in the app that carries
-                    // meaning, the tip under it says the shortcut. Static.
-                    Circle()
-                        .fill(Palette.dune)
-                        .frame(width: 6, height: 6)
-                        .padding(3)
-                        .contentShape(Rectangle())
-                        .onHover { hover($0, frame) }
-                }
-            }
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: radii.row)
-                        .fill(Palette.dune.opacity(0.22))
-                        .matchedGeometryEffect(id: "plate", in: rail)
-                } else if hovering {
-                    RoundedRectangle(cornerRadius: radii.row)
-                        .fill(Color.primary.opacity(0.07))
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(Give())
-        .foregroundStyle(selected ? Palette.dune : hovering ? .primary : .secondary)
-        .filmMark(.tab(tab))
-        .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .named(Tabs.space))
-        } action: {
-            frame = $0
-        }
-        .onHover { hovering = $0 }
-        .animation(.inkSettle, value: hovering)
-    }
-}
-
-/// A square button the rail's height, beside it: the same wash on
-/// hover, the same give on press.
-struct RailButton<Label: View>: View {
-    let action: () -> Void
-    @ViewBuilder let label: Label
-    @SwiftUI.State private var hovering = false
-    @Environment(\.inkRadii) private var radii
-
-    var body: some View {
-        Button(action: action) {
-            label
-                .frame(width: Tabs.railHeight, height: Tabs.railHeight)
-                .background(
-                    Color.primary.opacity(hovering ? 0.12 : 0.06),
-                    in: RoundedRectangle(cornerRadius: radii.field)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radii.field)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Give())
-        .foregroundStyle(hovering ? .primary : .secondary)
-        .onHover { hovering = $0 }
-        .animation(.inkSettle, value: hovering)
-    }
-}
-
-/// THE button of the popover and its panels, every one the same: a
-/// faint plate with a hairline, a wash under the pointer, secondary ink
-/// stepping up to primary on hover (or a tint), and the give on press.
-struct Chip<Label: View>: View {
-    var tint: Color? = nil
-    let action: () -> Void
-    @ViewBuilder let label: Label
-    @SwiftUI.State private var hovering = false
-    @Environment(\.inkRadii) private var radii
-
-    var body: some View {
-        Button(action: action) {
-            label
-                .padding(.horizontal, .inkGap)
-                .padding(.vertical, .inkTight)
-                .background(
-                    Color.primary.opacity(hovering ? 0.12 : 0.06),
-                    in: RoundedRectangle(cornerRadius: radii.row)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radii.row)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Give())
-        .foregroundStyle(ink)
-        .onHover { hovering = $0 }
-        .animation(.inkSettle, value: hovering)
-    }
-
-    private var ink: AnyShapeStyle {
-        if let tint { return AnyShapeStyle(tint.opacity(hovering ? 1 : 0.85)) }
-        return hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)
-    }
-}
-
-/// The press: a slight give and a dip, back on release.
-struct Give: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -632,7 +516,7 @@ struct Knobs: View {
     let model: Model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .inkGap) {
+        InkStack(.gap(.sm)) {
             // No reading: the knob picks a curve, and the curve above moves
             // with it; a number here would read as an rpm being chosen.
             Knob(label: "push", value: push, range: 0...1, step: 0.02, reading: "")
@@ -656,24 +540,27 @@ struct Knobs: View {
 
 /// The house slider: a hairline track, the run so far in dune, a small
 /// knob, the reading in mono at the end. Click anywhere sets, drag
-/// follows.
+/// follows. Drawn here and not Ink's slider: a film's frame is one pass, in
+/// which a slider that learns its width after layout stands at 0, and the
+/// film's pointer lands on this track's own bounds.
 struct Knob: View {
     let label: String
     let value: Binding<Double>
     let range: ClosedRange<Double>
     let step: Double
     let reading: String
+    @Environment(\.inkLook) private var look
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: .inkGap) {
-            Text(label).font(.meta).foregroundStyle(.secondary)
-                .fixedSize()
+        InkInline(.gap(.sm)) {
+            Text(label).ink(.meta).fixedSize()
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let t =
                     (value.wrappedValue - range.lowerBound) / (range.upperBound - range.lowerBound)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.12)).frame(height: 2)
+                    Capsule().fill(look.theme.color(.raised, scheme)).frame(height: 2)
                     Capsule().fill(Palette.dune.opacity(0.7)).frame(width: width * t, height: 2)
                     Circle().fill(Palette.dune).frame(width: 10, height: 10)
                         .offset(x: width * t - 5)
@@ -690,9 +577,9 @@ struct Knob: View {
                         value.wrappedValue = (raw / step).rounded() * step
                     })
             }
-            .frame(height: 16)
+            .frame(height: PopoverView.footRow)
             if !reading.isEmpty {
-                Text(reading).font(.meta).foregroundStyle(Palette.dune)
+                Text(reading).ink(.meta.ink(.tint))
                     .frame(width: 56, alignment: .trailing)
             }
         }
@@ -711,10 +598,10 @@ struct Fixer: View {
         case .live?:
             EmptyView()
         case .stale?:
-            Chip(tint: tone, action: { model.perform(.quit) }) {
-                Text("this chill is older than chilld: quit and relaunch chill.app")
-                    .font(.system(size: 12))
+            Button("this chill is older than chilld: quit and relaunch chill.app") {
+                model.perform(.quit)
             }
+            .buttonStyle(.ink(.fix))
         case .bare?, .down?, nil:
             registration
         }
@@ -727,38 +614,30 @@ struct Fixer: View {
     @ViewBuilder private var registration: some View {
         switch model.daemon {
         case .off:
-            Chip(tint: tone, action: { model.installDaemon() }) {
-                Text("install chilld").font(.system(size: 12))
-            }
+            Button("install chilld") { model.installDaemon() }.buttonStyle(.ink(.fix))
         case .awaitingApproval(let needsAdmin):
             if needsAdmin {
-                Text("approval is an admin's act: ask one to allow chilld")
-                    .font(.meta).foregroundStyle(.secondary)
+                Text("approval is an admin's act: ask one to allow chilld").ink(.meta)
             }
             // Where the switch is and what macOS calls its row: a chill
             // signed by a person is listed under that person's name.
-            Text(AppInstallation.Job.approvalSteer)
-                .font(.meta).foregroundStyle(.secondary)
-            Chip(tint: tone, action: { model.approveDaemon() }) {
-                Text("open \(AppInstallation.Job.approvalPath)").font(.system(size: 12))
-            }
+            Text(AppInstallation.Job.approvalSteer).ink(.meta)
+            Button("open \(AppInstallation.Job.approvalPath)") { model.approveDaemon() }
+                .buttonStyle(.ink(.fix))
         case .misplaced(let home):
             Text(
                 "chill is running from \(home.words), and it runs its daemon only from Applications"
             )
-            .font(.meta).foregroundStyle(.secondary)
-            Chip(tint: tone, action: { model.moveToApplications() }) {
-                Text(
-                    AppInstallation.installedCopy(in: [.everyone]) == nil
-                        ? "move to Applications" : "open chill in Applications"
-                ).font(.system(size: 12))
-            }
+            .ink(.meta)
+            Button(
+                AppInstallation.installedCopy(in: [.everyone]) == nil
+                    ? "move to Applications" : "open chill in Applications"
+            ) { model.moveToApplications() }
+            .buttonStyle(.ink(.fix))
         case .bare:
-            Text("no chilld in this bundle (a bare build): the README's Install")
-                .font(.meta).foregroundStyle(.secondary)
+            Text("no chilld in this bundle (a bare build): the README's Install").ink(.meta)
         case .silent, .running:
-            Text("chilld is registered and not answering: chill daemon status")
-                .font(.meta).foregroundStyle(.secondary)
+            Text("chilld is registered and not answering: chill daemon status").ink(.meta)
         }
     }
 }
@@ -769,25 +648,33 @@ struct ActionBar: View {
     let model: Model
 
     var body: some View {
-        HStack(spacing: .inkGap) {
+        InkInline {
             button(.newCurve, "new curve")
             if model.editing != nil { button(.useCurve, "use") }
             button(.system, "apple")
             if model.heldBy != nil { button(.takeOver, "take over") }
-            Spacer(minLength: 0)
         }
     }
 
     private func button(_ action: ChillAction, _ short: String) -> some View {
+        KeyedButton(model: model, action: action, label: short).inkTip(action.spec.title)
+    }
+}
+
+/// A verb of the registry as a button, wearing the key it answers now.
+struct KeyedButton: View {
+    let model: Model
+    let action: ChillAction
+    let label: String
+
+    var body: some View {
         let key = model.store.displayPrimary(for: action)
-        return Chip(action: { model.perform(action) }) {
-            HStack(spacing: .inkTight) {
-                Text(short).font(.system(size: 12))
-                if !key.isEmpty { InkKey(key) }
-            }
-            .fixedSize()
+        Button {
+            model.perform(action)
+        } label: {
+            InkKeyed(label, key: key.isEmpty ? nil : key)
         }
-        .help(action.spec.title)
+        .buttonStyle(.ink)
     }
 }
 
@@ -801,42 +688,18 @@ struct KeysPanel: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .inkGap) {
-            Text("shortcut")
-                .font(.system(size: 16, weight: .semibold))
-            Text("from any app: Apple's curve if yours runs, yours if Apple's does")
-                .font(.meta)
-                .foregroundStyle(.secondary)
+        InkStack(.gap(.md)) {
+            InkInline {
+                Text("shortcut").ink(.title)
+                Spacer(minLength: 0)
+                Button("close", systemImage: "xmark", action: close).buttonStyle(.tool)
+            }
+            Text("from any app: Apple's curve if yours runs, yours if Apple's does").ink(.meta)
             KeymapGrid(store: store, sections: ChillAction.shortcutSections)
-            Spacer(minLength: 0)
         }
-        .padding(.inkBlock)
-        .frame(width: KeysPanel.size.width, height: KeysPanel.size.height, alignment: .topLeading)
-        .overlay(alignment: .topTrailing) {
-            CloseButton(close: close)
-        }
-    }
-}
-
-/// The floating panels' close: a small circled x, top right.
-struct CloseButton: View {
-    let close: () -> Void
-    @SwiftUI.State private var hovering = false
-
-    var body: some View {
-        Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.system(size: 11, weight: .bold))
-                .frame(width: 24, height: 24)
-                .background(Color.primary.opacity(hovering ? 0.12 : 0.06), in: Circle())
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-                .contentShape(Circle())
-        }
-        .buttonStyle(Give())
-        .foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        .onHover { hovering = $0 }
-        .animation(.inkSettle, value: hovering)
-        .padding(.inkGap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .inkFloating()
+        .frame(width: KeysPanel.size.width, height: KeysPanel.size.height)
     }
 }
 
@@ -849,27 +712,20 @@ struct AboutPanel: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(spacing: .inkGap) {
+        InkStack(.gap(.md), align: .center) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 96, height: 96)
-            Text("chill")
-                .font(.system(size: 20, weight: .semibold))
-            Text(Wire.version)
-                .font(.meta)
-                .foregroundStyle(.tertiary)
-            Text(Model.credits)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            Text("chill").ink(.display)
+            Text(Wire.version).ink(.note)
+            Text(Model.credits).ink(.detail.align(.center))
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
-        .padding(.inkBlock)
-        .padding(.top, .inkGap)
-        .frame(width: AboutPanel.size.width, height: AboutPanel.size.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .topTrailing) {
-            CloseButton(close: close)
+            Button("close", systemImage: "xmark", action: close).buttonStyle(.tool)
         }
+        .inkFloating()
+        .frame(width: AboutPanel.size.width, height: AboutPanel.size.height)
     }
 }

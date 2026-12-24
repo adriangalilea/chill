@@ -405,6 +405,7 @@ struct SurfaceFrame: View {
             .overlayPreferenceValue(FilmMarks.self) { marks in
                 GeometryReader { proxy in pointer(marks, proxy) }
             }
+            .chillLook(.flat)
             .environment(\.colorScheme, .dark)
             .environment(\.locale, .figures)
     }
