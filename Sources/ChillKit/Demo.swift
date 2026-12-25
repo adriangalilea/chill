@@ -5,17 +5,18 @@ import Foundation
 /// never show, index or write real curves; the daemon is `FakeDaemon`,
 /// in-process, never chilld; and every surface says which world it is on
 /// screen (the CLI marks its headers, the window wears a `demo` kicker).
-/// A value, threaded from argv to every verb, so nothing reads argv twice.
+/// A Demo bundle always uses the simulated sensors and daemon, including
+/// when invoked directly without arguments.
 public struct Demo: Sendable, Equatable {
     public let on: Bool
 
-    public init(on: Bool) { self.on = on }
+    public init(on: Bool) { self.on = Identity.demo || on }
 
     /// A root's name in this world: the base, or its `-demo` sibling; a
     /// development build's own (`-dev`, Identity.swift) under either.
     public func name(_ base: String) -> String {
         let build = Identity.root(base)
-        return on ? build + "-demo" : build
+        return on && !Identity.demo ? build + "-demo" : build
     }
 
     /// A header in this world: "curves" → "curves · demo".

@@ -20,9 +20,11 @@ public enum Identity {
     public static let release = "garden.untitled.chill"
     public static let app = AppInstallation.bundle.flatMap { Bundle(url: $0) }
     public static let bundleID = app?.bundleIdentifier ?? release + ".dev"
-    public static let dev = bundleID != release
+    public static let demo = bundleID == release + ".demo"
+    public static let dev = !demo && bundleID != release
     /// The daemon's launchd label, mach service and plist name, one string.
-    public static let daemon = dev ? "garden.untitled.chilld.dev" : "garden.untitled.chilld"
-    /// A root's name for this build: the base, or its `-dev` sibling.
-    public static func root(_ base: String) -> String { dev ? base + "-dev" : base }
+    public static let daemon = "garden.untitled.chilld" + (demo ? ".demo" : dev ? ".dev" : "")
+    public static func root(_ base: String) -> String {
+        base + (demo ? "-demo" : dev ? "-dev" : "")
+    }
 }

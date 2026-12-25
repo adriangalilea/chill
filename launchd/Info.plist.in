@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AppVariant</key>
+	<string>__VARIANT__</string>
+	<key>AppReleaseIdentifier</key>
+	<string>garden.untitled.chill</string>
 	<key>CFBundleExecutable</key>
 	<string>chill</string>
 	<key>CFBundleIconFile</key>

@@ -10,7 +10,7 @@
 # build's, `garden.untitled.chill.dev` (`hq ship install --dev chill` asks for
 # it), which is "chill Dev", standing beside the release in /Applications, with
 # its daemon `garden.untitled.chilld.dev` and its own log
-# (Sources/ChillKit/Identity.swift). Any other id is refused.
+# (Sources/ChillKit/Identity.swift). Demo has no privileged component.
 # CONFIG picks the SwiftPM build to bundle (release, or debug).
 # Assembled by hand (no Xcode).
 set -e
@@ -20,14 +20,22 @@ dest="$1"
 id="${BUNDLE_ID:-garden.untitled.chill}"
 config="${CONFIG:-release}"
 case "$id" in
-garden.untitled.chill) name=chill daemon=garden.untitled.chilld root=chill ;;
-garden.untitled.chill.dev) name="chill Dev" daemon=garden.untitled.chilld.dev root=chill-dev ;;
-*) echo "BUNDLE_ID=$id is neither chill (garden.untitled.chill) nor its development build (garden.untitled.chill.dev)"; exit 1 ;;
+garden.untitled.chill) variant=release name=chill daemon=garden.untitled.chilld root=chill ;;
+garden.untitled.chill.dev) variant=dev name="chill Dev" daemon=garden.untitled.chilld.dev root=chill-dev ;;
+garden.untitled.chill.demo) variant=demo name="chill Demo" ;;
+*) echo "Unknown chill bundle id: $id" >&2; exit 1 ;;
 esac
-mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources" "$dest/Contents/Library/LaunchDaemons"
+if [ "$variant" = demo ] && [ -e "$dest" ]; then
+    echo "Demo requires a fresh destination" >&2
+    exit 1
+fi
+mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
 ditto ".build/$config/chill" "$dest/Contents/MacOS/chill"
-ditto ".build/$config/chilld" "$dest/Contents/MacOS/chilld"
-sed -e "s|__DAEMON__|$daemon|g" -e "s|__ROOT__|$root|g" launchd/daemon.plist.in > "$dest/Contents/Library/LaunchDaemons/$daemon.plist"
+if [ "$variant" != demo ]; then
+    mkdir -p "$dest/Contents/Library/LaunchDaemons"
+    ditto ".build/$config/chilld" "$dest/Contents/MacOS/chilld"
+    sed -e "s|__DAEMON__|$daemon|g" -e "s|__ROOT__|$root|g" launchd/daemon.plist.in > "$dest/Contents/Library/LaunchDaemons/$daemon.plist"
+fi
 ditto Resources/Assets.car "$dest/Contents/Resources/Assets.car"
 ditto Resources/chill.icns "$dest/Contents/Resources/chill.icns"
-sed -e "s|__VERSION__|$VERSION|g" -e "s|__BUNDLE_ID__|$id|g" -e "s|__NAME__|$name|g" launchd/Info.plist.in > "$dest/Contents/Info.plist"
+sed -e "s|__VERSION__|$VERSION|g" -e "s|__BUNDLE_ID__|$id|g" -e "s|__NAME__|$name|g" -e "s|__VARIANT__|$variant|g" launchd/Info.plist.in > "$dest/Contents/Info.plist"

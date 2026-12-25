@@ -9,6 +9,14 @@ build_step() {
   if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || ! command -v build >/dev/null; then
     "$@"
   else
-    build run --step "$step" -- "$@"
+    build run --wait --step "$step" --writes .build -- "$@"
+  fi
+}
+
+compile_release() {
+  if [ "${BUNDLE_ID:-}" = garden.untitled.chill.demo ]; then
+    swift build -c release --product chill
+  else
+    swift build -c release
   fi
 }

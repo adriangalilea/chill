@@ -45,7 +45,10 @@ DIST = "dist"
 [tasks.build]
 description = "Build chill and chilld (release)"
 tags = ["build-steps"]
-run = ". scripts/build-steps.sh && build_step chill-release swift build -c release"
+run = '''
+. scripts/build-steps.sh
+build_step chill-release sh -ec '. scripts/build-steps.sh; compile_release'
+'''
 
 [tasks.dev]
 description = "The app from source (debug): no daemon reachable from a bare build, local sensors only; the development install (README, Install) for the real daemon"
@@ -139,10 +142,15 @@ run = "mark build chill.icon --out Resources --png Resources/icon.png"
 [tasks.bundle]
 description = "chill.app, unsigned, in $DIST"
 tags = ["build-steps"]
-depends = ["build", "icon"]
+depends = ["icon"]
 run = '''
-rm -rf "$DIST/chill.app"
-scripts/assemble.sh "$DIST/chill.app"
+. scripts/build-steps.sh
+build_step chill-bundle sh -ec '
+  . scripts/build-steps.sh
+  compile_release
+  rm -rf "$DIST/chill.app"
+  scripts/assemble.sh "$DIST/chill.app"
+'
 '''
 
 # The development install is `hq ship install --dev chill` between these two:
