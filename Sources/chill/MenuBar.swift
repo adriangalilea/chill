@@ -215,9 +215,10 @@ struct PopoverView: View {
                         AsideOr(
                             model: model,
                             fallback:
-                                "press the line to add a point and drag it · right-click removes one"
+                                "press the line to add a point and drag it · right-click removes one",
+                            lines: 2
                         )
-                        Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         KeyedButton(model: model, action: .deleteCurve, label: "trash")
                     }
                     .transition(.opacity)
@@ -282,11 +283,12 @@ struct Foot: View {
 }
 
 /// A foot's explanatory line, or the aside in its place while there is
-/// one (with "take over" when another watcher holds the fans): one line,
-/// so no tab's foot grows for it.
+/// one (with "take over" when another watcher holds the fans): as many of
+/// the foot's two lines as the tab leaves it, so no tab's foot grows for it.
 struct AsideOr: View {
     let model: Model
     let fallback: String
+    var lines = 1
 
     var body: some View {
         Group {
@@ -305,8 +307,8 @@ struct AsideOr: View {
                 Text(fallback).ink(.note)
             }
         }
-        .lineLimit(1)
-        .frame(height: PopoverView.footRow)
+        .lineLimit(lines)
+        .frame(height: PopoverView.footRow * CGFloat(lines))
     }
 }
 
@@ -333,6 +335,9 @@ struct Tabs: View {
                     cell(curve.name, .custom(curve.name), glyph: "hand.draw")
                 }
             }
+            // The row's room is the rail's first: a name is cut only when
+            // there is none left.
+            .layoutPriority(1)
             // `+` beside the rail, not in it: the rail holds what runs,
             // this makes a new one.
             if model.customCurves.count < Model.maxCustom {
@@ -340,10 +345,10 @@ struct Tabs: View {
                     .buttonStyle(.tool)
             }
             if model.demo.on && !model.filming {
-                Text("demo").ink(.note)
+                Text("demo").ink(.note).fixedSize()
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(.named(Tabs.space))
         // The tip: one view for the whole rail, on the pinboard so it
         // stays inside the popover's width whatever it says, below the

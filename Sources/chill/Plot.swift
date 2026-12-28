@@ -32,7 +32,9 @@ struct PlotGeometry {
     let yLo: Double
     let yHi: Double
 
-    static let inset = EdgeInsets(top: 12, leading: 48, bottom: 28, trailing: 12)
+    /// The room the axes' words take: at the right, half of "110°", which is
+    /// centred on the plot's edge, and the air the rpm have at the left.
+    static let inset = EdgeInsets(top: 12, leading: 48, bottom: 28, trailing: 24)
 
     init?(size: CGSize, envelope: ClosedRange<Double>?) {
         plot = CGRect(
@@ -534,14 +536,16 @@ struct Plot: View {
                                     .placed { boxes.at[.fans] = $0 }
                                     .zIndex(lit == .fans ? 1 : 0)
                                     // On its rule, above or below it, at
-                                    // the right end or the left.
+                                    // the right end or the left, and never on
+                                    // the axes' words: where the plot ends it
+                                    // slides back over its own rule, which the
+                                    // board counts against that spot.
                                     .pinned(among: { size in
                                         let xs = [plot.maxX - 4 - size.width, plot.minX + 4]
+                                        let above = max(plot.minY, y - 3 - size.height)
+                                        let below = min(plot.maxY - size.height, y + 3)
                                         return xs.flatMap { x in
-                                            [
-                                                CGPoint(x: x, y: y - 3 - size.height),
-                                                CGPoint(x: x, y: y + 3),
-                                            ]
+                                            [CGPoint(x: x, y: above), CGPoint(x: x, y: below)]
                                         }
                                     })
                                 }

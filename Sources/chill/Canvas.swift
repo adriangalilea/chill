@@ -52,7 +52,8 @@ struct CanvasView: View {
                 if model.demo.on { Text("demo").ink(.note) }
                 Spacer()
                 // A sentence: cut at its end, never in its middle.
-                Text(model.statusLine).ink(.meta).lineLimit(1)
+                // Without the demo's own word, which stands beside the name.
+                Text(model.link?.line ?? model.statusLine).ink(.meta).lineLimit(1)
             }
             if let aside = model.aside {
                 Text(aside).ink(.meta.ink(.tint)).lineLimit(1)
@@ -106,7 +107,7 @@ struct CurveList: View {
                 }
             }
         )
-        .lineLimit(1)
+        .lineLimit(2)
         .ink(.pad(.vertical, .sm))
         .inkCursorRow(on: model.cursor == curve.name, keys: true)
         .onTapGesture(count: 2) {
