@@ -36,6 +36,9 @@ if [ "$variant" != demo ]; then
     ditto ".build/$config/chilld" "$dest/Contents/MacOS/chilld"
     sed -e "s|__DAEMON__|$daemon|g" -e "s|__ROOT__|$root|g" launchd/daemon.plist.in > "$dest/Contents/Library/LaunchDaemons/$daemon.plist"
 fi
+# What the packages it links open at run time (swift-utils' words and icons).
+# A program that misses one stops the first time it reads it.
+cp -R ".build/$config/"*.bundle "$dest/Contents/Resources/"
 ditto Resources/Assets.car "$dest/Contents/Resources/Assets.car"
 ditto Resources/chill.icns "$dest/Contents/Resources/chill.icns"
 sed -e "s|__VERSION__|$VERSION|g" -e "s|__BUNDLE_ID__|$id|g" -e "s|__NAME__|$name|g" -e "s|__VARIANT__|$variant|g" launchd/Info.plist.in > "$dest/Contents/Info.plist"
