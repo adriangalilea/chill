@@ -80,20 +80,12 @@ enum Scene {
         let surfaces: [String: Surface]
     }
 
-    static func run(_ args: [String]) -> Never {
-        func values(_ flag: String) -> [String] {
-            args.indices.filter { args[$0] == flag && $0 + 1 < args.count }.map { args[$0 + 1] }
-        }
-        guard let cdn = values("--cdn").first, let dir = values("--films").first,
-            !values("--out").isEmpty
-        else {
-            Verbs.die("usage: chill --demo scene --cdn <url> --films <dir> --out <dir>...")
-        }
-        let outs = values("--out").map { URL(fileURLWithPath: $0) }
+    static func run(cdn: String, films: String, outs: [String]) -> Never {
+        let outs = outs.map { URL(fileURLWithPath: $0) }
         let model = Film.model()
 
         // Each popover a scene opens, as its own clip and its poster.
-        let films = URL(fileURLWithPath: dir)
+        let films = URL(fileURLWithPath: films)
         let clips: [(String, Film.Story)] = [("hero", Film.hero), ("walk-away", Film.walkAway)]
         var surfaces: [String: Surface] = [:]
         for (name, story) in clips {

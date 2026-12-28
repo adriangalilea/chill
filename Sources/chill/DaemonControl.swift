@@ -7,24 +7,17 @@ import Foundation
 /// the popover's "install chilld" and a human land the same registration
 /// for the same image.
 enum DaemonControl {
-    static func run(_ args: [String], demo: Demo) {
-        if demo.on {
-            Verbs.die("the demo daemon runs in-process; nothing to \(args.first ?? "do")")
-        }
-        switch args.first {
-        case "install": install()
-        case "uninstall": uninstall()
-        case "status": status()
-        default: Verbs.die("usage: chill daemon install|uninstall|status")
-        }
-    }
-
     private static let job = AppInstallation.Job.chilld
+
+    private static func refuse(_ demo: Demo) {
+        if demo.on { Verbs.die("the demo daemon runs in-process: it is not installed") }
+    }
 
     /// Installed and answering (registered, approved, Login Items opened
     /// once when the approval is pending, a minute for it), then a fanless
     /// Mac refused, then the login item so presence returns at login.
-    static func install() {
+    static func install(demo: Demo) {
+        refuse(demo)
         print(
             "installing chilld; if Login Items opens, an admin approves it once: \(AppInstallation.Job.approvalSteer)"
         )
@@ -55,7 +48,8 @@ enum DaemonControl {
     /// Apple's curve first, over XPC and read back, said here; then the
     /// registrations (the job hands the fans back again on its own way out,
     /// since unregistering sends no SIGTERM).
-    static func uninstall() {
+    static func uninstall(demo: Demo) {
+        refuse(demo)
         if job.state(probing: false) == .running {
             let client = Verbs.connect(Demo(on: false), role: .cli)
             do {
@@ -81,7 +75,8 @@ enum DaemonControl {
 
     /// The job's state, then the round trip that proves the signature check
     /// passes in both directions.
-    static func status() {
+    static func status(demo: Demo) {
+        refuse(demo)
         print("daemon: \(job.words)")
         let requirement: String
         do {

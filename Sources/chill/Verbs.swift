@@ -1,7 +1,8 @@
 import ChillKit
 import Foundation
+import TerminalPrograms
 
-/// The CLI verbs: each one a `Client` conversation rendered as the one
+/// The CLI verbs (declared in Commands.swift): each one a `Client` conversation rendered as the one
 /// honest status line. `use` and `boost` need presence and hold it
 /// themselves with `--watch`; the rest do not.
 enum Verbs {
@@ -56,63 +57,53 @@ enum Verbs {
 
     // MARK: - curves
 
-    static func curve(_ args: [String], demo: Demo) {
-        let store: CurveStore
+    static func curves(demo: Demo) {
         do {
-            store = try CurveStore(demo: demo)
+            let store = try CurveStore(demo: demo)
+            let curves = try store.list()
+            print(demo.mark("curves in \(store.directory.path)"))
+            for curve in curves { print("  \(curve.name): \(Status.points(curve))") }
+            if curves.isEmpty { print("  none: draw one in chill.app") }
         } catch {
             die("\(error)")
         }
-        switch args.first {
-        case "list":
-            do {
-                let curves = try store.list()
-                print(demo.mark("curves in \(store.directory.path)"))
-                for curve in curves { print("  \(curve.name): \(Status.points(curve))") }
-                if curves.isEmpty { print("  none: draw one in chill.app") }
-            } catch {
-                die("\(error)")
-            }
-        case "show":
-            guard args.count == 2 else { die("usage: chill curve show <name>") }
-            do {
-                let curve = try store.load(args[1])
-                print(demo.mark(curve.name))
-                for point in curve.points {
-                    print("  \(Status.degrees(point.c))  \(Int(point.rpm)) rpm")
-                }
-            } catch {
-                die("\(error)")
-            }
-        case "use":
-            let flags = Flags(args.dropFirst(2))
-            guard args.count >= 2, flags.rest.isEmpty else {
-                die("usage: chill curve use <name> [--watch] [--take]")
-            }
-            let curve: Curve
-            do {
-                curve = try store.load(args[1])
-            } catch {
-                die("\(error)")
-            }
-            engage(demo, flags) { try $0.use(curve) }
-        default:
-            die("usage: chill curve list|show <name>|use <name> [--watch] [--take]")
+    }
+
+    static func show(_ name: String, demo: Demo) {
+        let curve = load(name, demo: demo)
+        print(demo.mark(curve.name))
+        for point in curve.points {
+            print("  \(Status.degrees(point.c))  \(Int(point.rpm)) rpm")
+        }
+    }
+
+    static func use(_ name: String, watch: Bool, take: Bool, demo: Demo) {
+        let curve = load(name, demo: demo)
+        engage(demo, watch: watch, take: take) { try $0.use(curve) }
+    }
+
+    private static func load(_ name: String, demo: Demo) -> Curve {
+        do {
+            return try CurveStore(demo: demo).load(name)
+        } catch {
+            die("\(error)")
         }
     }
 
     // MARK: - boost, system
 
-    static func boost(_ args: [String], demo: Demo) {
-        let flags = Flags(args[...])
-        var minutes = Wire.boostMinutes
-        if let word = flags.rest.first {
-            guard flags.rest.count == 1, let n = Int(word), n > 0 else {
-                die("usage: chill boost [minutes] [--watch] [--take]")
+    static func boost(_ minutes: String?, watch: Bool, take: Bool, demo: Demo) {
+        let minutes = minutes.map { word in
+            guard let n = Int(word), n > 0 else {
+                die(
+                    "boost takes a number of minutes, not \(word)",
+                    exit: TerminalProgram.Exit.usage.code)
             }
-            minutes = n
+            return n
         }
-        engage(demo, flags) { try $0.boost(minutes: minutes) }
+        engage(demo, watch: watch, take: take) {
+            try $0.boost(minutes: minutes ?? Wire.boostMinutes)
+        }
     }
 
     static func system(demo: Demo) {
@@ -126,18 +117,6 @@ enum Verbs {
 
     // MARK: - presence
 
-    struct Flags {
-        let watch: Bool
-        let take: Bool
-        let rest: [String]
-
-        init(_ args: ArraySlice<String>) {
-            watch = args.contains("--watch")
-            take = args.contains("--take")
-            rest = args.filter { $0 != "--watch" && $0 != "--take" }
-        }
-    }
-
     /// The presence rule for `use` and `boost`: the intent is set either
     /// way, a fan is forced only while someone watches. Without `--watch`
     /// another LIVE watcher (chill.app) must exist, exit 2 otherwise; its
@@ -145,27 +124,26 @@ enum Verbs {
     /// `--watch` this process becomes the watcher FIRST, which the daemon
     /// refuses `heldBy` while another is live unless `--take`; then
     /// presence at 1 Hz until Ctrl-C hands the fans back.
-    private static func engage(_ demo: Demo, _ flags: Flags, _ act: (Client) throws -> State) {
-        let client = connect(demo, role: flags.watch ? .watch : .cli)
+    private static func engage(
+        _ demo: Demo, watch: Bool, take: Bool, _ act: (Client) throws -> State
+    ) {
+        let client = connect(demo, role: watch ? .watch : .cli)
         do {
-            if flags.take {
-                guard flags.watch else {
-                    die("--take needs --watch: only a terminal that holds the fans takes them over")
-                }
+            if take {
                 _ = try client.take()
-            } else if flags.watch {
+            } else if watch {
                 _ = try client.presence()
             } else {
                 let before = try client.state()
                 guard let other = before.presence, other.secondsLeft > 0 else {
-                    die(noWatcher, exit: 2)
+                    die(noWatcher, exit: Exits.noWatcher.code)
                 }
             }
             print(demo.mark(Status.line(try act(client))))
         } catch {
             die("\(error)")
         }
-        if flags.watch { Watch.run(client, demo: demo) }
+        if watch { Watch.run(client, demo: demo) }
     }
 
     // MARK: - log

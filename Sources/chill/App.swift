@@ -1,6 +1,7 @@
 import AppKit
 import ChillKit
 import Foundation
+import Ink
 
 /// The menu bar and the canvas, what `chill` with no argument runs (Finder,
 /// the login item). An accessory app: no dock icon, a status item, the
@@ -22,7 +23,7 @@ enum App {
 final class Delegate: NSObject, NSApplicationDelegate {
     let demo: Demo
     private var model: Model!
-    private var menuBar: MenuBar!
+    private var item: InkMenuBarItem!
     private var pulse: Pulse!
 
     init(demo: Demo) { self.demo = demo }
@@ -41,7 +42,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             exit(1)
         }
-        menuBar = MenuBar(model: model)
+        item = .chill(model)
+        model.item = item
         pulse = Pulse(model: model)
         model.startKeys()
         if demo.on { model.openCanvas() }

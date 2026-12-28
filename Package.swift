@@ -21,7 +21,7 @@ let package = Package(
         // Ink + Keymap: the studio's look and the keyboard-first spine.
         // AppInstallations: the app's whole life (chilld as its job, the
         // move into Applications, upgrade and delete), in every process.
-        .package(url: "https://github.com/adriangalilea/swift-utils", .upToNextMinor(from: "0.132.0")),
+        .package(url: "https://github.com/adriangalilea/swift-utils", .upToNextMinor(from: "0.132.4")),
     ],
     targets: [
         .target(
@@ -46,6 +46,8 @@ let package = Package(
                 .product(name: "MachSensors", package: "swift-hw"),
                 .product(name: "Ink", package: "swift-utils"),
                 .product(name: "Keymap", package: "swift-utils"),
+                .product(name: "PersonPresences", package: "swift-utils"),
+                .product(name: "TerminalPrograms", package: "swift-utils"),
                 .product(name: "AppInstallations", package: "swift-utils"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5), .enableUpcomingFeature("StrictConcurrency")]

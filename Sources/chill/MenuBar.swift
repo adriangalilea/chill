@@ -3,169 +3,67 @@ import AppKit
 import ChillKit
 import Ink
 import Keymap
-import Observation
 import SwiftUI
 
-/// The status item: the effect glyph, a left-click popover that IS the
-/// product (the tab rail, the plot, the tab's foot, and whatever fixes
-/// a missing daemon first), a right-click that opens the app menu.
-@MainActor
-final class MenuBar: NSObject, NSPopoverDelegate {
-    private let model: Model
-    private let item: NSStatusItem
-    private let popover = NSPopover()
-    private var glyph: Glyph?
-    /// Watches the button's appearance: the glyph redraws for a light or dark bar.
-    private var appearance: NSKeyValueObservation?
-    /// What the button shows now: the glyph and the bar it was drawn for.
-    private var drawn: (glyph: Glyph, bar: NSAppearance.Name?)?
-
-    init(model: Model) {
-        self.model = model
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        super.init()
-        precondition(item.button != nil, "no status bar button")
-        popover.behavior = .transient
-        popover.animates = false
-        let hosting = NSHostingController(
-            rootView: PopoverView(model: model).chillLook(.flat).environment(\.locale, .figures))
-        // The popover takes SwiftUI's ideal size, not the first guess:
-        // without this the top row is measured short and clipped.
-        hosting.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = hosting
-        popover.delegate = self
-        model.popover = popover
-        item.button!.target = self
-        item.button!.action = #selector(clicked)
-        item.button!.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        observe()
-    }
-
-    /// Re-render on every model change: observation tracking re-arms
-    /// itself after each mutation it saw.
-    private func observe() {
-        withObservationTracking {
-            render()
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.observe() }
-        }
-    }
-
-    private func render() {
-        glyph = Glyph(model.link)
-        draw()
-        // Unchanged, left alone: a tooltip set re-renders the replicants too.
-        let tip = model.statusLine
-        if item.button!.toolTip != tip { item.button!.toolTip = tip }
-    }
-
-    /// The glyph drawn for the bar the button sits on: chill's own color
-    /// resolves per bar, and the bar turns light or dark with the wallpaper
-    /// under it, so a change of the button's appearance draws it again.
-    /// Only a change of BAR (light or dark) or of glyph draws: setting the
-    /// image re-renders the item's replicants (one per display), which
-    /// reports `effectiveAppearance` again whether or not it changed, and a
-    /// redraw on every report was a loop at 100% of a core, all day.
-    private func draw() {
-        guard let glyph else { return }
-        let button = item.button!
-        let bar = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
-        guard glyph != drawn?.glyph || bar != drawn?.bar else { return }
-        drawn = (glyph, bar)
-        button.image = glyph.image(on: button.effectiveAppearance)
-        if appearance == nil {
-            appearance = button.observe(\.effectiveAppearance) { [weak self] _, _ in
-                Task { @MainActor in self?.draw() }
+extension InkMenuBarItem {
+    /// chill's: the effect glyph, a left click that opens the popover that
+    /// IS the product (the tab rail, the plot, the tab's foot, and whatever
+    /// fixes a missing daemon first), a right click that drops the app menu.
+    static func chill(_ model: Model) -> InkMenuBarItem {
+        InkMenuBarItem(
+            press: .panel(
+                PopoverView(model: model).chillLook(.flat).environment(\.locale, .figures)),
+            secondary: .menu { AppMenu(model: model) },
+            shown: { shown in
+                log.info(
+                    "popover \(shown ? "opened" : "closed", privacy: .public); \(model.statusLine, privacy: .public)"
+                )
+                model.popoverShown = shown
             }
+        ) {
+            let glyph = Glyph(model.link)
+            return Face(glyph, tip: model.statusLine) { glyph.image(on: $0) }
         }
     }
+}
 
-    @objc private func clicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            log.info("right-click: the app menu")
-            item.menu = appMenu()
-            item.button!.performClick(nil)
-            item.menu = nil
-            return
-        }
-        if popover.isShown {
-            log.info("popover closed by the status item")
-            popover.performClose(nil)
-            return
-        }
-        log.info("popover opened; \(self.model.statusLine, privacy: .public)")
-        // An accessory app owns no key window until it activates; the
-        // keys route only into a key popover.
-        NSApp.activate()
-        popover.show(relativeTo: item.button!.bounds, of: item.button!, preferredEdge: .minY)
-        // Activation is cooperative and lands a turn later; the popover's
-        // window must be key for the keys to route into it, so it is
-        // made key after that turn, and the trace says whether it took.
-        DispatchQueue.main.async { [popover] in
-            guard let window = popover.contentViewController?.view.window else {
-                log.error("popover shown without a window")
-                return
-            }
-            window.makeKeyAndOrderFront(nil)
-            log.info(
-                "popover window key: \(window.isKeyWindow, privacy: .public), app active: \(NSApp.isActive, privacy: .public)"
-            )
-        }
-    }
+/// What the popover is not for: the app itself. Version and daemon (and a
+/// newer version when the update check has seen one, a press copying the
+/// command that upgrades it), the lab, the one shortcut (shown with its live
+/// combo, remapped in its panel), start at login, the daily update check,
+/// about, quit.
+struct AppMenu: View {
+    let model: Model
 
-    /// The plot lives only while the popover is up.
-    func popoverWillShow(_ notification: Notification) { model.popoverShown = true }
-    func popoverDidClose(_ notification: Notification) { model.popoverShown = false }
-
-    // MARK: - the app menu (right-click)
-
-    /// What the popover is not for: the app itself. Version and daemon (and
-    /// a newer version when the update check has seen one, a press copying
-    /// the command that upgrades it), the lab, the one shortcut (shown with
-    /// its live combo, remapped in its panel), start at login, the daily
-    /// update check, about, quit. Rebuilt on every open from the live state.
-    private func appMenu() -> NSMenu {
-        let menu = NSMenu()
-        func add(_ title: String, _ selector: Selector?, key: String = "") -> NSMenuItem {
-            let entry = NSMenuItem(title: title, action: selector, keyEquivalent: key)
-            entry.target = self
-            entry.isEnabled = selector != nil
-            menu.addItem(entry)
-            return entry
-        }
-        // One line while the daemon answers (the handshake makes both
-        // versions the same one); the daemon's trouble gets its own line.
+    var body: some View {
+        // One line while the daemon answers (the handshake makes both versions
+        // the same one); the daemon's trouble gets its own line.
         if case .live? = model.link {
-            _ = add("chill \(Wire.version) · daemon pid \(model.hello?.pid ?? 0)", nil)
+            Text(verbatim: "chill \(Wire.version) · daemon pid \(model.hello?.pid ?? 0)")
         } else {
-            _ = add("chill \(Wire.version)", nil)
-            _ = add(model.daemonLine, nil)
+            Text(verbatim: "chill \(Wire.version)")
+            Text(model.daemonLine)
         }
         if let line = model.upgradeLine {
-            _ = add(line, #selector(upgrade))
+            Button(line) { model.upgrade() }
         }
-        menu.addItem(.separator())
-        _ = add(ChillAction.canvas.spec.title, #selector(canvas))
-        menu.addItem(.separator())
-        _ = add("shortcut · \(model.store.displayPrimary(for: .toggle))", #selector(keys))
-        let login = add("start at login", #selector(toggleLogin))
-        login.state = AppInstallation.Job.loginItem.state == .running ? .on : .off
-        let updates = add("check for updates daily", #selector(toggleUpdateCheck))
-        updates.state = model.config.updates.isOn ? .on : .off
-        _ = add("about", #selector(about))
-        menu.addItem(.separator())
-        _ = add("quit", #selector(quit), key: "q")
-        return menu
+        Divider()
+        Button(ChillAction.canvas.spec.title) { model.perform(.canvas) }
+        Divider()
+        Button("shortcut · \(model.store.displayPrimary(for: .toggle))") { model.showKeys = true }
+        Toggle(
+            "start at login",
+            isOn: Binding(
+                get: { AppInstallation.Job.loginItem.state == .running },
+                set: { _ in model.toggleLogin() }))
+        Toggle(
+            "check for updates daily",
+            isOn: Binding(
+                get: { model.config.updates.isOn }, set: { _ in model.toggleUpdateCheck() }))
+        Button("about") { model.showAbout = true }
+        Divider()
+        Button("quit") { model.perform(.quit) }.keyboardShortcut("q")
     }
-
-    @objc private func canvas() { model.perform(.canvas) }
-    @objc private func quit() { model.perform(.quit) }
-    @objc private func toggleLogin() { model.toggleLogin() }
-    @objc private func toggleUpdateCheck() { model.toggleUpdateCheck() }
-    @objc private func upgrade() { model.upgrade() }
-    @objc private func keys() { model.showKeys = true }
-    @objc private func about() { model.showAbout = true }
-
 }
 
 /// The popover. Tabs across the top ARE the intents: `apple`, `chill`

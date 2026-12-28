@@ -57,8 +57,8 @@ final class Model {
     @ObservationIgnored var hotkeys: GlobalHotkeys<ChillAction>?
     @ObservationIgnored let float = InkFloatingPanel()
     @ObservationIgnored var canvas: CanvasWindow?
-    /// The status item's popover, the surface the local keys land on.
-    @ObservationIgnored weak var popover: NSPopover?
+    /// The menu bar item, whose popover is the surface the local keys land on.
+    @ObservationIgnored weak var item: InkMenuBarItem?
     /// Whether a plot is on screen. A hidden SwiftUI view keeps
     /// animating and a Canvas keeps redrawing at the display's rate,
     /// blur and all: with the popover closed that was half a core, all
@@ -101,19 +101,14 @@ final class Model {
     let curveStore: CurveStore
     @ObservationIgnored private var client: Client?
     @ObservationIgnored private var busy = false
-    /// Set once the process has opened its upgraded bundle and is leaving.
-    @ObservationIgnored private var relaunching = false
-    /// Pulses since launch, for the every-few-seconds look at the bundle.
-    @ObservationIgnored private var pulses = 0
-    /// How many pulses (seconds) between looks at the bundle on disk.
-    private static let upgradeEvery = 5
     /// The verbs in flight, each behind the one before: `link` is set by
     /// replies in the order the verbs were sent, never by whichever lands
     /// last.
     @ObservationIgnored private var verbs: Task<Void, Never>?
     @ObservationIgnored private var sensors: Result<LocalSensors, Error>?
     @ObservationIgnored private var updateTimer: Timer?
-    @ObservationIgnored private var retuneLanding: Task<Void, Never>?
+    /// The curve edited and not on disk yet (`edit`).
+    @ObservationIgnored private var landing: (name: String, task: Task<Void, Never>)?
 
     init(demo: Demo) throws {
         self.demo = demo
@@ -275,12 +270,6 @@ final class Model {
             log.info("presence: \(watching ? "watching" : "not watching", privacy: .public)")
         }
         self.watching = watching
-        // A bundle replaced under this process (`brew upgrade`, a dmg dragged
-        // over) is seen here, every few pulses, not left to a newer client
-        // that may never come: the old app and the old chilld agree with each
-        // other forever. The relaunched app's hello upgrades chilld too.
-        pulses += 1
-        if pulses % Model.upgradeEvery == 0, relaunchIntoUpgrade(.check) { return }
         guard !busy else {
             log.debug("pulse skipped: the last one has not answered")
             return
@@ -304,9 +293,8 @@ final class Model {
                 } catch {
                     drop(error)
                 }
-            case .refused(.stale):
-                link = .stale(error.description)
-                relaunchIntoUpgrade(.stale)
+            // A chill older than chilld is one whose bundle was replaced under
+            // it: AppInstallations' `ImageWatch` opens the new one by itself.
             case .refused, .malformed:
                 link = .stale(error.description)
             case .notInstalled, .awaitingApproval, .unreachable:
@@ -315,53 +303,6 @@ final class Model {
         } catch {
             drop(error)
         }
-    }
-
-    /// What made the app look at its bundle on disk: chilld refused it as
-    /// stale, or a plain check (the pulse's, a link gone down). A check
-    /// matters as much: an upgraded chilld cannot always even answer a
-    /// process whose bundle was replaced under it, so no refusal arrives
-    /// (0.1.7 → 0.1.8 on an M5: "Couldn't communicate", every pulse), and
-    /// before anything newer speaks, nothing refuses at all.
-    private enum Suspect { case stale, check }
-
-    /// A newer chill replaced this bundle while this process ran (`brew
-    /// upgrade`, a new dmg dragged over the old app). Upgrading is never the
-    /// person's job, so the process opens the bundle it was launched from,
-    /// now the new version, and leaves, as chilld restarts itself. Only when
-    /// the bundle on disk really is another version, so a failure a relaunch
-    /// cannot cure never loops; the same version is said only for a stale
-    /// refusal, where it is a real puzzle, and is silent for a check, which
-    /// finds nothing almost always. Returns whether it is relaunching.
-    @discardableResult
-    private func relaunchIntoUpgrade(_ why: Suspect) -> Bool {
-        guard !relaunching else { return true }
-        let bundle = Bundle.main.bundleURL
-        guard
-            let info = NSDictionary(contentsOf: bundle.appending(path: "Contents/Info.plist")),
-            let disk = info["CFBundleShortVersionString"] as? String, disk != Wire.version
-        else {
-            if why == .stale {
-                log.error("stale, and the bundle on disk is this version: no relaunch can fix it")
-            }
-            return false
-        }
-        relaunching = true
-        log.info(
-            "upgrade: \(Wire.version, privacy: .public) → \(disk, privacy: .public), relaunching")
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: bundle, configuration: configuration) { _, error in
-            Task { @MainActor in
-                if let error {
-                    log.error("upgrade: relaunch failed: \(error, privacy: .public)")
-                    self.relaunching = false
-                    return
-                }
-                NSApp.terminate(nil)
-            }
-        }
-        return true
     }
 
     private func arrived(_ state: ChillKit.State, from client: Client) async {
@@ -459,35 +400,41 @@ final class Model {
         }
     }
 
-    /// The knob moved: the file follows, and the daemon when it runs it.
-    /// The knob moves at pointer rate; the plot follows every step (the
-    /// curve is computed from `config`), but the disk and the daemon get
-    /// one landing, the last value, `retuneSettle` after the pointer
-    /// stops: a drag is not sixty intents.
+    /// The knob moved: the built-in curve is another one.
     func retune(push: Double) {
         config.push = push
-        retuneLanding?.cancel()
-        retuneLanding = Task { [weak self] in
-            try? await Task.sleep(for: Model.retuneSettle)
-            guard !Task.isCancelled, let self else { return }
-            self.landRetune()
-        }
+        if let tuned { edit(tuned) }
     }
 
-    static let retuneSettle: Duration = .milliseconds(150)
+    /// A curve changed under the hand, at pointer rate: the plot has it at
+    /// once, and the disk and the daemon (when it runs this curve) get one
+    /// landing, the last value, `settle` after the hand stops. A drag is not
+    /// sixty files and sixty intents.
+    private func edit(_ curve: Curve) {
+        curves = (curves.filter { $0.name != curve.name } + [curve]).sorted { $0.name < $1.name }
+        if let landing, landing.name != curve.name { land(landing.name) }
+        landing?.task.cancel()
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: Model.settle)
+            guard !Task.isCancelled else { return }
+            self?.land(curve.name)
+        }
+        landing = (curve.name, task)
+    }
 
-    private func landRetune() {
+    static let settle: Duration = .milliseconds(150)
+
+    private func land(_ name: String) {
+        landing?.task.cancel()
+        landing = nil
+        guard let curve = curves.first(where: { $0.name == name }) else { return }
         saveConfig()
-        guard let tuned else { return }
         do {
-            try curveStore.save(tuned)
-            reload()
-            if intentCurve == Model.tunedName {
-                call("use chill (retune)") { try await $0.use(tuned) }
-            }
+            try curveStore.save(curve)
         } catch {
             notice = "\(error)"
         }
+        if intentCurve == name { call("use \(name) (edit)") { try await $0.use(curve) } }
     }
 
     /// The popover's tabs ARE the intents: Apple's curve, the built-in
@@ -562,9 +509,6 @@ final class Model {
     }
 
     private func drop(_ error: Error) {
-        // An upgrade under this process is the one link failure the app
-        // cures by itself, before anything else is tried.
-        if relaunchIntoUpgrade(.check) { return }
         log.error(
             "link down: \(error, privacy: .public); tabs disabled until the next pulse answers")
         link = .down(error as? ClientError ?? .unreachable("\(error)"))
@@ -651,9 +595,9 @@ final class Model {
         MIT. github.com/adriangalilea/chill
         """
 
-    /// One verb, behind the verbs before it: a held arrow key sends a `use`
-    /// per repeat, and the daemon runs them in wire order, so the replies
-    /// land in that order too and `link` never wears a stale one.
+    /// One verb, behind the verbs before it: the daemon runs them in wire
+    /// order, so the replies land in that order too and `link` never wears
+    /// a stale one.
     private func call(
         _ name: String, _ job: @escaping (Client) async throws -> ChillKit.State
     ) {
@@ -687,10 +631,7 @@ final class Model {
                 case .refused(.heldBy(let pid, let name)):
                     heldBy = (pid, name)
                     notice = error.description
-                case .refused(.stale):
-                    link = .stale(error.description)
-                    relaunchIntoUpgrade(.stale)
-                case .malformed:
+                case .refused(.stale), .malformed:
                     link = .stale(error.description)
                 case .refused(let refusal):
                     notice = refusal.description
@@ -829,19 +770,14 @@ final class Model {
         commit(editing.name, points, select: points[min(point, points.count - 1)])
     }
 
-    /// Every edit lands: validated, written, and pushed to the daemon when
-    /// this is the curve it runs. The selection follows the point moved
-    /// (sorting may reorder it).
+    /// The points of a curve, validated. The selection follows the point
+    /// moved (sorting may reorder it).
     private func commit(_ name: String, _ points: [Curve.Point], select: Curve.Point) {
         do {
             let curve = try Curve(name: name, points: points)
-            try curveStore.save(curve)
-            reload()
+            edit(curve)
             point = curve.points.firstIndex { $0.c == select.c } ?? 0
             notice = nil
-            if intentCurve == curve.name {
-                call("use \(curve.name) (edit)") { try await $0.use(curve) }
-            }
         } catch {
             notice = "\(error)"
         }
@@ -868,6 +804,8 @@ final class Model {
             notice = "chill is the house curve; it stays"
             return
         }
+        // An edit lands before the curve goes, or it would bring it back.
+        if landing?.name == editing.name { land(editing.name) }
         if intentCurve == editing.name { system() }
         do {
             try FileManager.default.trashItem(
@@ -901,9 +839,7 @@ final class Model {
                     log.debug("key \(event.keyCode): no window, not routed")
                     return false
                 }
-                let ours =
-                    window === self.canvas?.window
-                    || window === self.popover?.contentViewController?.view.window
+                let ours = window === self.canvas?.window || window === self.item?.window
                 if !ours {
                     log.debug(
                         "key \(event.keyCode) (\(action.map { $0.rawValue } ?? "none", privacy: .public)): in a window that is not ours, not routed"
@@ -937,8 +873,8 @@ final class Model {
                 showKeys = false
             } else if showAbout {
                 showAbout = false
-            } else if let popover, popover.isShown {
-                popover.performClose(nil)
+            } else if let item, item.isOpen {
+                item.close()
             } else {
                 canvas?.close()
             }

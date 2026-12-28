@@ -33,13 +33,8 @@ final class SensorsVerb {
         self.json = json
     }
 
-    static func run(_ args: [String], demo: Demo) -> Never {
+    static func run(follow: Bool, json: Bool, demo: Demo) -> Never {
         if demo.on { Verbs.die("sensors: this Mac's sensors only, never the demo world") }
-        let follow = args.contains("--follow")
-        let json = args.contains("--json")
-        guard args.allSatisfy({ $0 == "--follow" || $0 == "--json" }) else {
-            Verbs.die("usage: chill sensors [--follow] [--json]")
-        }
         let verb: SensorsVerb
         do {
             verb = SensorsVerb(sensors: try LocalSensors(), json: json)

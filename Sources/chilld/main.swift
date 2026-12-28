@@ -75,8 +75,8 @@ final class Session: NSObject, ChillDaemonProtocol, Sendable {
     private let role = Mutex<String?>(nil)
     /// NSXPCConnection delivers a connection's messages in order on its
     /// queue; a free Task per message would run them on the pool in any
-    /// order, and a burst of `use` (a held arrow key) could leave the
-    /// daemon on the curve before last. Every verb, and the disconnect,
+    /// order, and two of `use` close together could leave the daemon on
+    /// the curve before last. Every verb, and the disconnect,
     /// awaits the one before it. `state` stays outside: it changes nothing.
     private let chain = Mutex<Task<Void, Never>?>(nil)
 
