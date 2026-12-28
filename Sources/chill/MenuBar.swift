@@ -151,7 +151,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         let login = add("start at login", #selector(toggleLogin))
         login.state = AppInstallation.Job.loginItem.state == .running ? .on : .off
         let updates = add("check for updates daily", #selector(toggleUpdateCheck))
-        updates.state = model.config.updateCheck ? .on : .off
+        updates.state = model.config.updates.isOn ? .on : .off
         _ = add("about", #selector(about))
         menu.addItem(.separator())
         _ = add("quit", #selector(quit), key: "q")
